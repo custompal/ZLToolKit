@@ -11,6 +11,7 @@
 #include "SSLBox.h"
 #include "onceToken.h"
 #include "SSLUtil.h"
+#include "Util/util.h"
 
 #if defined(ENABLE_OPENSSL)
 #include <openssl/ssl.h>
@@ -218,7 +219,9 @@ void SSL_Initor::setupCtx(SSL_CTX *ctx, bool server_mode) {
     SSL_CTX_set_verify_depth(ctx, 9);
     SSL_CTX_set_mode(ctx, SSL_MODE_AUTO_RETRY);
     SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
-    SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, [](int ok, X509_STORE_CTX *pStore) {
+    /* 客户端固定启用 OpenSSL 校验链；默认仍通过 ignoreInvalidCertificate
+     * 兼容历史行为，gateway 控制面在发起 HTTPS 前显式关闭 ignore 并加载 ca_file。 */
+    SSL_CTX_set_verify(ctx, server_mode ? SSL_VERIFY_NONE : SSL_VERIFY_PEER, [](int ok, X509_STORE_CTX *pStore) {
         if (!ok) {
             int depth = X509_STORE_CTX_get_error_depth(pStore);
             int err = X509_STORE_CTX_get_error(pStore);
@@ -563,6 +566,13 @@ bool SSL_Box::setHost(const char *host) {
         return false;
     }
 #ifdef SSL_ENABLE_SNI
+    if (isIP(host)) {
+        /* IP 字面量：用 IP SAN 校验，不能设置 SNI（RFC 6066 不允许 IP 字面量）。 */
+        return X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(_ssl.get()), host) == 1;
+    }
+    if (X509_VERIFY_PARAM_set1_host(SSL_get0_param(_ssl.get()), host, 0) != 1) {
+        return false;
+    }
     return 0 != SSL_set_tlsext_host_name(_ssl.get(), host);
 #else
     return false;

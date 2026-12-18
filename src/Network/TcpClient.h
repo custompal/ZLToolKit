@@ -203,11 +203,8 @@ protected:
                 public_send(buf);
             });
 
-            if (!isIP(_host.data())) {
-                //设置ssl域名  [AUTO-TRANSLATED:1286a860]
-                //Set ssl domain
-                _ssl_box->setHost(_host.data());
-            }
+            // 始终设置校验目标：DNS 用 host，IP 字面量用 IP SAN；SNI 仅在非 IP 时发送。
+            _ssl_box->setHost(_host.data());
         }
         TcpClientType::onConnect(ex);
     }
